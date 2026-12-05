@@ -1,0 +1,58 @@
+/*
+ * ROSÉVIA Design System Tokens
+ * Source: ref/DESIGN.md
+ * Note: Functional supporting tokens, type scale, spacing, and motion values
+ * marked [ESTIMATE] in ref/DESIGN.md are starting points subject to visual & contrast QA.
+ */
+
+:root {
+  /* Core Brand Palette (ref/DESIGN.md §2.1) */
+  --color-burgundy: #4b0f16;
+  --color-deep-burgundy: #30070a;
+  --color-warm-ivory: #f8eee9;
+  --color-soft-cream: #fff8f3;
+  --color-blush-pink: #d5a999;
+  --color-dusty-rose: #b1948e;
+  --color-champagne-gold: #c6a36a;
+  --color-dark-brown: #38231f;
+
+  /* Functional Supporting Colors [ESTIMATE] (ref/DESIGN.md §2.2) */
+  --color-white: #ffffff;
+  --color-muted-text: #766763;
+  --color-hairline-border: #e8dcd6;
+  --color-pale-rose-surface: #f2e2de;
+  --color-success: #356b4a;
+  --color-warning: #98621d;
+  --color-error: #a52a35;
+  --color-focus-ring: #8b5960;
+
+  /* Typography */
+  --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Layout & Container [ESTIMATE] (ref/DESIGN.md §4.2) */
+  --container-max: 1320px;
+  --gutter-mobile: 18px;
+  --gutter-tablet: 28px;
+  --gutter-desktop: 32px;
+
+  /* Radii & Borders [ESTIMATE] (ref/DESIGN.md §8.1) */
+  --radius-control: 3px;
+  --radius-card: 4px;
+  --radius-pill: 9999px;
+
+  /* Motion [ESTIMATE] (ref/DESIGN.md §10.2) */
+  --duration-micro: 150ms;
+  --duration-standard: 220ms;
+  --duration-drawer: 260ms;
+  --duration-reveal: 400ms;
+  --ease-entrance: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-state: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-drawer: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+}
