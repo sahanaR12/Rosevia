@@ -4,7 +4,7 @@
 
 - `public/robots.txt` — Crawler rules disallowing `/admin`, `/account`, `/cart`, `/checkout`.
 - `database_setup.sql` — Consolidated PostgreSQL + RLS + Storage setup script (Sections 1–27 Phase 1; Section 28 Phase 2 delta).
-- `package.json` / `package-lock.json`, `vite.config.js`, `eslint.config.js`, `.prettierrc`, `.prettierignore`, `.gitignore`, `.env.example`, `.env.local` (gitignored), `index.html`.
+- `package.json` / `package-lock.json`, `vite.config.js`, `vercel.json`, `eslint.config.js`, `.prettierrc`, `.prettierignore`, `.gitignore`, `.env.example`, `.env.local` (gitignored), `index.html`.
 
 ## Application (`src/`)
 

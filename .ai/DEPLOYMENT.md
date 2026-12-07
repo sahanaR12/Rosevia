@@ -23,6 +23,10 @@
 - `PAYMENT_GATEWAY_KEY_SECRET` _(when gateway selected in Phase 5)_
 - `PAYMENT_WEBHOOK_SECRET` _(when gateway selected in Phase 5)_
 
+## Hosting & SPA Routing
+
+- `vercel.json` configures `buildCommand: "npm run build"`, `outputDirectory: "dist"`, and SPA fallback rewrites (`/(.*) -> /index.html`) so direct routes (`/shop`, `/admin`, `/products/:slug`) do not 404 on Vercel.
+
 ## Release & Rollback Rules
 
 - Never run `supabase db push` or apply migrations to production without owner approval.
