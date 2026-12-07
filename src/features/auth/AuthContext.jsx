@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { publicEnv } from '../../lib/env';
+import { buildCanonicalUrl, publicEnv } from '../../lib/env';
 import { supabase } from '../../lib/supabase';
 import { getErrorMessage, isSchemaMissingError } from '../../utils/formatters';
 import { AuthContext } from './useAuth';
@@ -100,6 +100,7 @@ export function AuthProvider({ children }) {
       email,
       password,
       options: {
+        emailRedirectTo: buildCanonicalUrl('/account'),
         data: {
           full_name: fullName,
         },
@@ -121,7 +122,7 @@ export function AuthProvider({ children }) {
     if (!supabase) {
       throw new Error('Supabase environment is not configured.');
     }
-    const redirectTo = `${window.location.origin}/reset-password`;
+    const redirectTo = buildCanonicalUrl('/reset-password');
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
     if (error) throw error;
   };

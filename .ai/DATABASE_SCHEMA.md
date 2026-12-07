@@ -5,7 +5,8 @@
 ## Verification State
 
 - **Phase 1 (Sections 1–27):** Owner confirmed executed cleanly and verified via Section 26 in `fwoiyoeydffhqryqkaxx.supabase.co`.
-- **Phase 2 Delta (Section 28):** **DESIGNED IN `database_setup.sql` — NOT YET EXECUTED BY OWNER IN HOSTED SUPABASE.**
+- **Phase 2 Delta (Section 28):** Designed in `database_setup.sql`.
+- **Phase 8 Migration (`supabase/migrations/202612070001_phase8_razorpay_tax_shipping_invoices.sql`):** **GENERATED — NOT YET EXECUTED BY OWNER IN HOSTED SUPABASE.** Adds `webhook_events`, `refunds`, `shipments`, `shipment_events`, `notification_outbox`, private `invoices` storage bucket, Razorpay columns on `payment_records`, `next_invoice_number()`, and `record_verified_razorpay_payment(...)`.
 
 ## Phase 2 Schema Additions (Section 28)
 

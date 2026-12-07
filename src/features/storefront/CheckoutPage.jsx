@@ -12,6 +12,12 @@ import {
   subtractMinorUnits,
 } from '../../lib/money';
 import { listOwnAddresses, validateCoupon } from '../../services/storefrontService';
+import {
+  createRazorpayOrder,
+  loadRazorpayCheckoutScript,
+  reconcileRazorpayPayment,
+  verifyRazorpayPayment,
+} from '../../services/paymentService';
 import { getErrorMessage } from '../../utils/formatters';
 import { useDocumentMeta } from '../../utils/seo';
 import { useAuth } from '../auth/useAuth';
@@ -44,6 +50,17 @@ export function CheckoutPage() {
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponFeedback, setCouponFeedback] = useState({ tone: 'success', message: '' });
   const [checkingCoupon, setCheckingCoupon] = useState(false);
+  const [paymentState, setPaymentState] = useState({
+    status: 'idle', // idle | processing | pending_verification | paid | failed
+    message: '',
+    orderId: null,
+    orderNumber: null,
+    guestAccessToken: null,
+  });
+
+  const canPayOnline = Boolean(
+    storeProfile.payment_gateway_configured && storeProfile.currency_confirmed,
+  );
 
   const validLines = cartLines.filter((l) => l.isValid);
   const subtotalMinor = validLines.reduce(
@@ -80,6 +97,159 @@ export function CheckoutPage() {
       setCouponFeedback({ tone: 'error', message: getErrorMessage(err) });
     } finally {
       setCheckingCoupon(false);
+    }
+  };
+
+  const handlePayWithRazorpay = async (isRetry = false) => {
+    setPaymentState((prev) => ({ ...prev, status: 'processing', message: '' }));
+    try {
+      const selectedAddr =
+        user && (savedAddresses ?? []).length > 0
+          ? savedAddresses.find(
+              (a) => a.id === selectedAddressId || (!selectedAddressId && a.is_default),
+            ) || savedAddresses[0]
+          : null;
+
+      const shippingAddress = selectedAddr
+        ? {
+            recipient_name: selectedAddr.recipient_name,
+            phone: selectedAddr.phone,
+            line1: selectedAddr.line1,
+            line2: selectedAddr.line2,
+            city: selectedAddr.city,
+            state: selectedAddr.state,
+            postal_code: selectedAddr.postal_code,
+          }
+        : {
+            recipient_name: guestContact.name,
+            phone: guestContact.phone,
+            ...guestAddress,
+          };
+
+      const orderPayload =
+        isRetry && paymentState.orderId
+          ? {
+              retryOrderId: paymentState.orderId,
+              guestAccessToken: paymentState.guestAccessToken,
+            }
+          : {
+              items: validLines.map((l) => ({ variantId: l.variant_id, quantity: l.quantity })),
+              couponCode: appliedCoupon?.valid ? appliedCoupon.code : null,
+              giftPackaging,
+              giftMessage,
+              customerName: selectedAddr?.recipient_name || guestContact.name || user?.email,
+              customerEmail: user?.email || guestContact.email,
+              customerPhone: selectedAddr?.phone || guestContact.phone,
+              shippingAddress,
+            };
+
+      const created = await createRazorpayOrder(orderPayload, paymentState.guestAccessToken);
+      const guestToken = created.guestAccessToken || paymentState.guestAccessToken || null;
+
+      const RazorpayCtor = await loadRazorpayCheckoutScript();
+      const rzp = new RazorpayCtor({
+        key: created.keyId,
+        amount: created.amount,
+        currency: created.currency,
+        name: storeProfile.brand_name || 'ROSÉVIA',
+        description: `Order ${created.orderNumber}`,
+        order_id: created.razorpayOrderId,
+        prefill: {
+          name: orderPayload.customerName || '',
+          email: orderPayload.customerEmail || '',
+          contact: orderPayload.customerPhone || '',
+        },
+        handler: async (response) => {
+          setPaymentState({
+            status: 'pending_verification',
+            message: 'Verifying payment with ROSÉVIA backend...',
+            orderId: created.orderId,
+            orderNumber: created.orderNumber,
+            guestAccessToken: guestToken,
+          });
+          try {
+            const verified = await verifyRazorpayPayment(
+              {
+                orderId: created.orderId,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+                guestAccessToken: guestToken,
+              },
+              guestToken,
+            );
+            if (verified?.verified) {
+              setPaymentState({
+                status: 'paid',
+                message: `Payment confirmed for order ${created.orderNumber}.`,
+                orderId: created.orderId,
+                orderNumber: created.orderNumber,
+                guestAccessToken: guestToken,
+              });
+            } else {
+              setPaymentState({
+                status: 'pending_verification',
+                message: `Payment status is ${verified?.paymentStatus || 'pending'}. Use Check Status to reconcile.`,
+                orderId: created.orderId,
+                orderNumber: created.orderNumber,
+                guestAccessToken: guestToken,
+              });
+            }
+          } catch (err) {
+            setPaymentState({
+              status: 'failed',
+              message: getErrorMessage(err),
+              orderId: created.orderId,
+              orderNumber: created.orderNumber,
+              guestAccessToken: guestToken,
+            });
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setPaymentState({
+              status: 'failed',
+              message: 'Checkout was closed before payment completed. You can safely retry.',
+              orderId: created.orderId,
+              orderNumber: created.orderNumber,
+              guestAccessToken: guestToken,
+            });
+          },
+        },
+      });
+      rzp.open();
+    } catch (err) {
+      setPaymentState((prev) => ({
+        ...prev,
+        status: 'failed',
+        message: getErrorMessage(err),
+      }));
+    }
+  };
+
+  const handleReconcile = async () => {
+    if (!paymentState.orderId) return;
+    setPaymentState((prev) => ({ ...prev, status: 'pending_verification' }));
+    try {
+      const res = await reconcileRazorpayPayment(
+        paymentState.orderId,
+        paymentState.guestAccessToken,
+      );
+      if (res?.reconciled) {
+        setPaymentState((prev) => ({
+          ...prev,
+          status: 'paid',
+          message: `Payment confirmed for order ${prev.orderNumber}.`,
+        }));
+      } else {
+        setPaymentState((prev) => ({
+          ...prev,
+          status: 'failed',
+          message: `Current payment status: ${res?.paymentStatus || 'pending'}.`,
+        }));
+      }
+    } catch (err) {
+      setPaymentState((prev) => ({ ...prev, status: 'failed', message: getErrorMessage(err) }));
     }
   };
 
@@ -295,9 +465,50 @@ export function CheckoutPage() {
             </div>
           </div>
 
-          <Button className="w-full" disabled>
-            Place Order (Awaiting Shipping &amp; Payment Setup)
-          </Button>
+          {paymentState.message ? (
+            <FeedbackBanner
+              tone={paymentState.status === 'paid' ? 'success' : 'error'}
+              message={paymentState.message}
+            />
+          ) : null}
+
+          {paymentState.status === 'paid' ? (
+            <div className="space-y-2">
+              <p className="text-xs text-success font-semibold">
+                Order {paymentState.orderNumber} is confirmed.
+              </p>
+              {user && paymentState.orderId ? (
+                <Link
+                  to={`/account/orders/${paymentState.orderId}`}
+                  className="inline-flex items-center justify-center w-full min-h-[44px] px-5 bg-burgundy text-soft-cream text-xs font-semibold uppercase tracking-wider rounded-[3px] no-underline"
+                >
+                  View Order &amp; Receipt
+                </Link>
+              ) : null}
+            </div>
+          ) : canPayOnline ? (
+            <div className="space-y-2">
+              <Button
+                className="w-full"
+                loading={
+                  paymentState.status === 'processing' ||
+                  paymentState.status === 'pending_verification'
+                }
+                onClick={() => handlePayWithRazorpay(Boolean(paymentState.orderId))}
+              >
+                {paymentState.orderId ? 'Retry Razorpay Payment' : 'Pay Securely with Razorpay'}
+              </Button>
+              {paymentState.orderId ? (
+                <Button variant="secondary" className="w-full" onClick={handleReconcile}>
+                  Check Payment Status
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <Button className="w-full" disabled>
+              Place Order (Awaiting Shipping &amp; Payment Setup)
+            </Button>
+          )}
         </aside>
       </div>
     </div>

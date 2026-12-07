@@ -12,8 +12,14 @@ import { SelectInput, TextArea, TextInput } from '../../components/FormFields';
 import { Modal } from '../../components/Modal';
 import { Pagination } from '../../components/Pagination';
 import { useAsyncQuery } from '../../hooks/useAsyncQuery';
-import { formatMoney } from '../../lib/money';
-import { getOrderDetail, listOrders, transitionOrderStatus } from '../../services/salesService';
+import { formatMoney, parseMajorToMinorUnits } from '../../lib/money';
+import { initiateRazorpayRefund, reconcileRazorpayPayment } from '../../services/paymentService';
+import {
+  getOrderDetail,
+  listOrders,
+  transitionOrderStatus,
+  upsertOrderShipment,
+} from '../../services/salesService';
 import { formatDateTime, getErrorMessage } from '../../utils/formatters';
 
 const ALLOWED_TRANSITIONS = {
@@ -44,6 +50,17 @@ export function OrdersPage() {
   const [nextStatus, setNextStatus] = useState('');
   const [statusNote, setStatusNote] = useState('');
   const [savingStatus, setSavingStatus] = useState(false);
+  const [refundAmountMajor, setRefundAmountMajor] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [refunding, setRefunding] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
+  const [shipmentForm, setShipmentForm] = useState({
+    carrierName: '',
+    trackingNumber: '',
+    status: 'packed',
+    notes: '',
+  });
+  const [savingShipment, setSavingShipment] = useState(false);
   const [feedback, setFeedback] = useState({ tone: 'success', message: '' });
 
   const openDetail = async (orderId) => {
@@ -79,6 +96,72 @@ export function OrdersPage() {
       setFeedback({ tone: 'error', message: getErrorMessage(err) });
     } finally {
       setSavingStatus(false);
+    }
+  };
+
+  const handleReconcile = async () => {
+    if (!detail?.order) return;
+    setReconciling(true);
+    try {
+      const res = await reconcileRazorpayPayment(detail.order.id);
+      setFeedback({
+        tone: res?.reconciled ? 'success' : 'warning',
+        message: res?.reconciled
+          ? 'Payment reconciled and marked paid from Razorpay.'
+          : `Razorpay status: ${res?.paymentStatus || 'pending'}.`,
+      });
+      await openDetail(detail.order.id);
+      reload();
+    } catch (err) {
+      setFeedback({ tone: 'error', message: getErrorMessage(err) });
+    } finally {
+      setReconciling(false);
+    }
+  };
+
+  const handleRefund = async (event) => {
+    event.preventDefault();
+    if (!detail?.order) return;
+    const amountMinor = parseMajorToMinorUnits(refundAmountMajor);
+    if (!amountMinor || amountMinor <= 0) {
+      setFeedback({ tone: 'error', message: 'Enter a valid positive refund amount.' });
+      return;
+    }
+    setRefunding(true);
+    try {
+      await initiateRazorpayRefund({
+        orderId: detail.order.id,
+        amountMinor,
+        reason: refundReason,
+      });
+      setRefundAmountMajor('');
+      setRefundReason('');
+      setFeedback({ tone: 'success', message: 'Refund initiated with Razorpay.' });
+      await openDetail(detail.order.id);
+      reload();
+    } catch (err) {
+      setFeedback({ tone: 'error', message: getErrorMessage(err) });
+    } finally {
+      setRefunding(false);
+    }
+  };
+
+  const handleSaveShipment = async (event) => {
+    event.preventDefault();
+    if (!detail?.order) return;
+    setSavingShipment(true);
+    try {
+      await upsertOrderShipment({
+        orderId: detail.order.id,
+        ...shipmentForm,
+      });
+      setShipmentForm({ carrierName: '', trackingNumber: '', status: 'packed', notes: '' });
+      setFeedback({ tone: 'success', message: 'Shipment update recorded.' });
+      await openDetail(detail.order.id);
+    } catch (err) {
+      setFeedback({ tone: 'error', message: getErrorMessage(err) });
+    } finally {
+      setSavingShipment(false);
     }
   };
 
@@ -269,6 +352,113 @@ export function OrdersPage() {
                 </Button>
               </form>
             ) : null}
+
+            <div className="border border-hairline-border bg-white p-4 space-y-3 rounded-[4px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold">Payments &amp; Refunds</h3>
+                {detail.order.payment_status !== 'paid' ? (
+                  <Button variant="secondary" loading={reconciling} onClick={handleReconcile}>
+                    Reconcile with Razorpay
+                  </Button>
+                ) : null}
+              </div>
+              {(detail.payments ?? []).length === 0 ? (
+                <p className="text-xs text-muted-text">No payment attempts recorded.</p>
+              ) : (
+                <ul className="space-y-1 text-xs">
+                  {detail.payments.map((p) => (
+                    <li key={p.id} className="border-b border-hairline-border pb-1.5">
+                      <strong>{p.provider}</strong> ({p.method}) · {formatMoney(p.amount_minor)} ·{' '}
+                      <Badge tone={p.status === 'paid' ? 'success' : 'neutral'}>{p.status}</Badge>
+                      {p.razorpay_order_id ? ` · Order: ${p.razorpay_order_id}` : ''}
+                      {p.razorpay_payment_id ? ` · Payment: ${p.razorpay_payment_id}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(detail.refunds ?? []).length > 0 ? (
+                <ul className="space-y-1 text-xs pt-2">
+                  {detail.refunds.map((r) => (
+                    <li key={r.id} className="text-muted-text">
+                      Refund {r.razorpay_refund_id || r.id}: {formatMoney(r.amount_minor)} (
+                      {r.status})
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {['paid', 'partially_refunded'].includes(detail.order.payment_status) ? (
+                <form
+                  onSubmit={handleRefund}
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2"
+                >
+                  <TextInput
+                    label="Refund amount"
+                    placeholder="e.g. 500.00"
+                    value={refundAmountMajor}
+                    onChange={(e) => setRefundAmountMajor(e.target.value)}
+                  />
+                  <TextInput
+                    label="Reason"
+                    placeholder="Optional reason"
+                    value={refundReason}
+                    onChange={(e) => setRefundReason(e.target.value)}
+                  />
+                  <div className="flex items-end">
+                    <Button type="submit" variant="secondary" loading={refunding}>
+                      Initiate Refund
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+
+            <form
+              onSubmit={handleSaveShipment}
+              className="border border-hairline-border bg-white p-4 space-y-3 rounded-[4px]"
+            >
+              <h3 className="font-semibold">Manual Shipment &amp; Tracking</h3>
+              {(detail.shipments ?? []).length > 0 ? (
+                <ul className="space-y-1 text-xs">
+                  {detail.shipments.map((s) => (
+                    <li key={s.id} className="border-b border-hairline-border pb-1">
+                      <strong>{s.status}</strong>
+                      {s.carrier_name ? ` · ${s.carrier_name}` : ''}
+                      {s.tracking_number ? ` · ${s.tracking_number}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <TextInput
+                  label="Carrier"
+                  value={shipmentForm.carrierName}
+                  onChange={(e) =>
+                    setShipmentForm({ ...shipmentForm, carrierName: e.target.value })
+                  }
+                />
+                <TextInput
+                  label="Tracking #"
+                  value={shipmentForm.trackingNumber}
+                  onChange={(e) =>
+                    setShipmentForm({ ...shipmentForm, trackingNumber: e.target.value })
+                  }
+                />
+                <SelectInput
+                  label="Shipment status"
+                  value={shipmentForm.status}
+                  onChange={(e) => setShipmentForm({ ...shipmentForm, status: e.target.value })}
+                >
+                  <option value="pending">pending</option>
+                  <option value="packed">packed</option>
+                  <option value="dispatched">dispatched</option>
+                  <option value="in_transit">in_transit</option>
+                  <option value="delivered">delivered</option>
+                </SelectInput>
+              </div>
+              <Button type="submit" variant="secondary" loading={savingShipment}>
+                Save Shipment Update
+              </Button>
+            </form>
 
             <div>
               <h3 className="font-semibold mb-2">Status History</h3>

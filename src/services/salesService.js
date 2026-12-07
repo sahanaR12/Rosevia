@@ -84,7 +84,7 @@ export async function listOrders({ search = '', status = 'all', page = 1, pageSi
 
 export async function getOrderDetail(orderId) {
   const client = requireSupabase();
-  const [order, items, history, payments, invoices] = await Promise.all([
+  const [order, items, history, payments, invoices, refunds, shipments] = await Promise.all([
     client.from('orders').select('*').eq('id', orderId).single(),
     client.from('order_items').select('*').eq('order_id', orderId),
     client
@@ -92,8 +92,22 @@ export async function getOrderDetail(orderId) {
       .select('*')
       .eq('order_id', orderId)
       .order('created_at', { ascending: false }),
-    client.from('payment_records').select('*').eq('order_id', orderId),
+    client
+      .from('payment_records')
+      .select('*')
+      .eq('order_id', orderId)
+      .order('created_at', { ascending: false }),
     client.from('invoices').select('*').eq('order_id', orderId),
+    client
+      .from('refunds')
+      .select('*')
+      .eq('order_id', orderId)
+      .order('created_at', { ascending: false }),
+    client
+      .from('shipments')
+      .select('*')
+      .eq('order_id', orderId)
+      .order('created_at', { ascending: false }),
   ]);
 
   if (order.error) throw order.error;
@@ -101,6 +115,8 @@ export async function getOrderDetail(orderId) {
   if (history.error) throw history.error;
   if (payments.error) throw payments.error;
   if (invoices.error) throw invoices.error;
+  if (refunds.error && refunds.error.code !== '42P01') throw refunds.error;
+  if (shipments.error && shipments.error.code !== '42P01') throw shipments.error;
 
   return {
     order: order.data,
@@ -108,7 +124,40 @@ export async function getOrderDetail(orderId) {
     history: history.data ?? [],
     payments: payments.data ?? [],
     invoices: invoices.data ?? [],
+    refunds: refunds.data ?? [],
+    shipments: shipments.data ?? [],
   };
+}
+
+export async function upsertOrderShipment({
+  orderId,
+  carrierName,
+  trackingNumber,
+  trackingUrl,
+  status,
+  notes,
+}) {
+  const client = requireSupabase();
+  const { data: userRes } = await client.auth.getUser();
+  const row = {
+    order_id: orderId,
+    carrier_name: carrierName || null,
+    tracking_number: trackingNumber || null,
+    tracking_url: trackingUrl || null,
+    status: status || 'pending',
+    notes: notes || null,
+    dispatched_at: status === 'dispatched' ? new Date().toISOString() : undefined,
+    delivered_at: status === 'delivered' ? new Date().toISOString() : undefined,
+    updated_by: userRes?.user?.id ?? null,
+  };
+  const saved = unwrapData(await client.from('shipments').insert(row).select().single());
+  await recordAudit({
+    action: 'shipment.update',
+    entityType: 'order',
+    entityId: orderId,
+    summary: `Recorded shipment status "${saved.status}"${saved.tracking_number ? ` (${saved.tracking_number})` : ''}`,
+  });
+  return saved;
 }
 
 export async function transitionOrderStatus({ orderId, toStatus, note = null }) {

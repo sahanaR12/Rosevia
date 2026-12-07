@@ -606,6 +606,16 @@ alter table public.tax_configurations add column if not exists updated_at timest
 alter table public.shipping_settings add column if not exists updated_at timestamptz not null default timezone('utc', now());
 alter table public.suppliers add column if not exists updated_at timestamptz not null default timezone('utc', now());
 
+alter table public.store_settings add column if not exists id integer not null default 1;
+with ranked_store_settings as (
+  select ctid, row_number() over (partition by id order by ctid desc) as rn
+  from public.store_settings
+  where id = 1
+)
+delete from public.store_settings s
+using ranked_store_settings r
+where s.ctid = r.ctid and r.rn > 1;
+create unique index if not exists uq_store_settings_id on public.store_settings (id);
 alter table public.store_settings add column if not exists brand_name text not null default 'ROSÉVIA';
 alter table public.store_settings add column if not exists website_name text not null default 'ROSÉVIA Perfumes';
 alter table public.store_settings add column if not exists tagline text not null default 'Wear Your Signature.';
@@ -1256,11 +1266,10 @@ insert into public.store_settings (
   id, brand_name, website_name, tagline, operating_region, currency_code, currency_confirmed,
   gst_enabled, invoice_issuance_enabled, shipping_configured, payment_gateway_configured, cod_enabled
 )
-values (
+select
   1, 'ROSÉVIA', 'ROSÉVIA Perfumes', 'Wear Your Signature.', 'Karnataka, India', 'INR', false,
   false, false, false, false, false
-)
-on conflict (id) do nothing;
+where not exists (select 1 from public.store_settings where id = 1);
 
 
 -- =============================================================================

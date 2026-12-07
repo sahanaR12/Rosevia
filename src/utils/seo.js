@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { buildCanonicalUrl } from '../lib/env';
 
 function upsertMeta(attrName, attrValue, content) {
   if (!content) return;
@@ -71,8 +72,7 @@ export function useDocumentMeta({
     }
     upsertMeta('property', 'og:type', ogType);
 
-    const origin = window.location.origin || '';
-    const canonicalUrl = `${origin}${canonicalPath}`;
+    const canonicalUrl = buildCanonicalUrl(canonicalPath);
     upsertCanonical(canonicalUrl);
     upsertMeta('property', 'og:url', canonicalUrl);
 

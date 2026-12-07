@@ -1,7 +1,7 @@
 # ROSÉVIA — Current State
 
-- **Current Phase:** Phase 2 — Customer Website (Complete in Code; Public Supabase Schema & RPCs Verified Live with 0 Published Products)
-- **Current Task ID:** `P2-CATALOGUE` (Owner publishes real ROSÉVIA categories, products, variants, images, and stock via `/admin`)
+- **Current Phase:** Phase 8 — Razorpay, Configurable GST/Tax, Invoices, Shipping & Production Readiness (Implemented in Code & Migration Generated; Pending Owner SQL Execution, Secrets, and Business Policy Inputs)
+- **Current Task ID:** `P8-DEPLOY` (Owner executes Phase 8 migration, configures Supabase secrets/Auth URLs, and supplies GST/shipping/currency confirmations)
 - **Git Branch / Commit:** `main` (initialized with `Git.MinGit v2.56.1.2`; initial commit being prepared)
 
 ## Completed Work
